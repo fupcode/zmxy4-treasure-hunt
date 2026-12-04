@@ -83,7 +83,7 @@ class RunnerTests(unittest.TestCase):
         self.check_permission.side_effect = PermissionError('权限不足')
         with self.assertRaises(PermissionError):
             runner.main()
-        self.check_permission.assert_called_once_with((310, 220))
+        self.check_permission.assert_called_once_with((609, 419))
         controller.click.assert_not_called()
         capture.close.assert_called_once_with()
 
@@ -287,6 +287,8 @@ class RunnerTests(unittest.TestCase):
             runner.main()
         for operation in (named, move, resize, properties, destroy):
             operation.assert_not_called()
+        self.check_permission.assert_called_once_with((609, 419))
+        controller.click.assert_called_once_with(609, 419)
         controller.stop.assert_called_once()
         capture.close.assert_called_once()
 

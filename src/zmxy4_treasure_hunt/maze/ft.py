@@ -67,14 +67,16 @@ class FindTreasure:
 
     def main(self):
         try:
-            left, top, right, bottom = self.region
-            ensure_window_permission(((left + right) // 2, (top + bottom) // 2))
+            _, _, right, bottom = self.region
+            # 截图范围的右、下边界不含在视区内。
+            focus_point = (right - 1, bottom - 1)
+            ensure_window_permission(focus_point)
             if self.debug:
                 cv2.namedWindow(WINDOW_NAME, cv2.WINDOW_NORMAL)
                 cv2.moveWindow(WINDOW_NAME, 0, 0)
                 cv2.resizeWindow(WINDOW_NAME, 290, 322)
                 cv2.setWindowProperty(WINDOW_NAME, cv2.WND_PROP_TOPMOST, 1)
-            self.controller.click((left + right) // 2, (top + bottom) // 2)
+            self.controller.click(*focus_point)
             time.sleep(0.1)
             self.monitor()
         finally:

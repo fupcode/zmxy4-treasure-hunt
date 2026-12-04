@@ -70,6 +70,23 @@ class GridTests(unittest.TestCase):
         self.assertEqual(grid.interval0x, 10)
         self.assertEqual(grid.interval1x, 60)
 
+    def test_repeated_wall_pairs_correct_cached_spacing_on_one_axis(self):
+        grid = Grid(1161, 644)
+        grid.interval0x = grid.interval0y = 20.5
+        grid.interval1x, grid.interval1y = 150.5, 125.0
+        grid.update([492, 992, 834, 971, 333, 353, 815, 512, 653, 674, 503],
+                    [58, 78, 492, 512, 201, 366, 347, 222])
+        self.assertEqual(grid.interval1x, 139.5)
+        self.assertEqual(grid.interval1y, 125.0)
+        self.assertEqual(grid.vertical_lines[:4], [13, 33, 173, 193])
+
+    def test_two_wall_pairs_keep_cached_spacing(self):
+        grid = Grid(500, 500)
+        grid.interval0x = grid.interval0y = 20
+        grid.interval1x = grid.interval1y = 150
+        grid.update([10, 30, 170, 190], [10, 30, 170, 190])
+        self.assertEqual((grid.interval1x, grid.interval1y), (150, 150))
+
     def test_invalid_grid_does_not_poison_next_calibration(self):
         grid = Grid(220, 220)
         with self.assertRaises(GridDetectionError):

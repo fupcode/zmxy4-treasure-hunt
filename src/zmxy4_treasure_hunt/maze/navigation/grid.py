@@ -112,7 +112,9 @@ class Grid:
         if len(intervalsX) < 2 or len(intervalsY) < 2:
             raise GridDetectionError("合并重复线条后格网线不足")
 
-        if self.interval0x == 0:
+        small_x, small_y = self.interval0x, self.interval0y
+        large_x, large_y = self.interval1x, self.interval1y
+        if small_x == 0:
             xmin = min(intervalsX)
             ymin = min(intervalsY)
 
@@ -125,22 +127,45 @@ class Grid:
             large_intervalsY = [i for i in intervalsY if small_y * 4 <= i <= small_y * 8]
             if not large_intervalsX or not large_intervalsY:
                 raise GridDetectionError("未识别到交替排列的大小格间距")
-            self.interval0x, self.interval0y = small_x, small_y
-            self.interval1x = np.median(large_intervalsX)
-            self.interval1y = np.median(large_intervalsY)
+            large_x = float(np.median(large_intervalsX))
+            large_y = float(np.median(large_intervalsY))
 
-            logger.debug("格距：小格 (%s, %s)，大格 (%s, %s)",
-                         self.interval0x, self.interval0y, self.interval1x, self.interval1y)
+        large_x = self._refine_large_interval(vertical_lines, small_x, large_x)
+        large_y = self._refine_large_interval(horizontal_lines, small_y, large_y)
 
-        self.vertical_lines, self.vertical_start_small = self.supplement_lines(vertical_lines, self.width,
-                                                                               self.interval0x, self.interval1x)
-        self.horizontal_lines, self.horizontal_start_small = self.supplement_lines(horizontal_lines, self.height,
-                                                                                   self.interval0y, self.interval1y)
+        x_lines, x_start_small = self.supplement_lines(vertical_lines, self.width, small_x, large_x)
+        y_lines, y_start_small = self.supplement_lines(horizontal_lines, self.height, small_y, large_y)
 
-        self.vertical_lines = [int(i) for i in self.vertical_lines if 0 <= i < self.width]
-        self.horizontal_lines = [int(i) for i in self.horizontal_lines if 0 <= i < self.height]
-        if len(self.vertical_lines) < 2 or len(self.horizontal_lines) < 2:
+        x_lines = [int(i) for i in x_lines if 0 <= i < self.width]
+        y_lines = [int(i) for i in y_lines if 0 <= i < self.height]
+        if len(x_lines) < 2 or len(y_lines) < 2:
             raise GridDetectionError("可见区域中没有完整格网")
+
+        if (small_x, small_y, large_x, large_y) != (self.interval0x, self.interval0y, self.interval1x, self.interval1y):
+            logger.debug("格距：小格 (%s, %s)，大格 (%s, %s)", small_x, small_y, large_x, large_y)
+        self.interval0x, self.interval0y = small_x, small_y
+        self.interval1x, self.interval1y = large_x, large_y
+        self.vertical_lines, self.vertical_start_small = x_lines, x_start_small
+        self.horizontal_lines, self.horizontal_start_small = y_lines, y_start_small
+
+    @staticmethod
+    def _refine_large_interval(lines, small_interval, large_interval):
+        # 墙的两条边相距一个小格。允许两边之间夹有墙砖纹理产生的检测线。
+        edge_tolerance = max(2, small_interval / 5)
+        edge_distances = lines - lines[:, None]
+        left, right = np.nonzero(np.abs(edge_distances - small_interval) <= edge_tolerance)
+        centers = np.sort((lines[left] + lines[right]) / 2)
+
+        # 相邻墙中心相距一个大小格周期。跳过缺墙造成的倍距，至少找两段一致的周期。
+        period = small_interval + large_interval
+        gaps = np.diff(centers)
+        periods = gaps[(gaps > small_interval) & (np.abs(gaps - period) <= small_interval)]
+        if len(periods) < 2 or np.ptp(periods) > 2 * edge_tolerance:
+            return large_interval
+        observed_period = float(np.median(periods))
+        if abs(observed_period - period) <= 1:
+            return large_interval
+        return observed_period - small_interval
 
     def supplement_lines(self, original_lines, img_dim, interval0, interval1):
         start_point = original_lines[0]

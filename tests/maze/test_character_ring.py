@@ -1,11 +1,13 @@
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 import cv2
 import numpy as np
 
 from zmxy4_treasure_hunt.maze.vision.mask import MaskRestorer
 from zmxy4_treasure_hunt.maze.vision import DetectionError, locate_character
+from zmxy4_treasure_hunt.maze.vision import ring
 
 IMAGES = Path(__file__).resolve().parents[2] / "images" / "maze"
 
@@ -18,6 +20,34 @@ def partial_ring(scale=1, angle=0, hidden=0):
 
 
 class CharacterRingTests(unittest.TestCase):
+    def test_tracking_uses_a_crop_and_returns_viewport_coordinates(self):
+        image = np.roll(partial_ring(), shift=(-9, 15), axis=(0, 1))
+        valid = np.ones(image.shape[:2], bool)
+        with patch.object(ring, '_find_ring', wraps=ring._find_ring) as search:
+            character = locate_character(image, valid, previous_center=(310, 172))
+        self.assertEqual(search.call_count, 1)
+        crop, valid_crop, scale, _, _ = search.call_args.args
+        self.assertLess(crop.shape[1], image.shape[1])
+        self.assertEqual(crop.shape[:2], valid_crop.shape)
+        self.assertEqual(scale, 1)
+        self.assertLessEqual(np.hypot(character.x - 325, character.y - 163), 3)
+
+    def test_tracking_falls_back_to_full_frame_after_large_displacement(self):
+        image = np.roll(partial_ring(), shift=130, axis=1)
+        with patch.object(ring, '_find_ring', wraps=ring._find_ring) as search:
+            character = locate_character(image, previous_center=(310, 172))
+        self.assertEqual(search.call_count, 2)
+        self.assertIs(search.call_args.args[0], image)
+        self.assertLessEqual(np.hypot(character.x - 440, character.y - 172), 3)
+
+    def test_tracking_rejects_a_low_confidence_local_candidate(self):
+        image = partial_ring()
+        with patch.object(ring, '_find_ring', side_effect=[(80, 80, 24, 0.5), (310, 172, 24, 0.8)]) as search:
+            character = locate_character(image, previous_center=(310, 172))
+        self.assertEqual(search.call_count, 2)
+        self.assertIs(search.call_args.args[0], image)
+        self.assertEqual((character.x, character.y), (310, 172))
+
     def test_partial_ring_across_scales_and_occlusion_directions(self):
         for scale in (0.5, 1, 1.5):
             for angle in (0, 90, 180, 270):

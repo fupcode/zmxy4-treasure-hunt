@@ -30,8 +30,8 @@ class WallObservation:
     valid_pixels: np.ndarray | None = None
 
 
-def locate_character(image, valid_pixels=None):
-    ring = find_character_ring(image, valid_pixels)
+def locate_character(image, valid_pixels=None, *, previous_center=None):
+    ring = find_character_ring(image, valid_pixels, previous_center=previous_center)
     if ring is None:
         raise DetectionError("未找到唯一且有足够可见圆弧支持的人物黑圈")
     x, y, radius, _ = ring

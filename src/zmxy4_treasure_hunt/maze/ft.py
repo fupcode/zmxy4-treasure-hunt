@@ -37,6 +37,7 @@ class FindTreasure:
         self.capture = capture if capture is not None else ScreenCapture()
         self.controller = controller if controller is not None else MovementController()
         self.closed = False
+        self._previous_center = None
         try:
             first, last = locate_game(self.capture.grab(outer_window_box))
             left, top = outer_window_box[:2] if outer_window_box is not None else (0, 0)
@@ -89,23 +90,27 @@ class FindTreasure:
     def step(self):
         """执行一帧；识别或规划失败时立即松开方向键。"""
         raw_image = frame = character = observation = None
+        previous_center = self._previous_center
         self.maze.last_view = self.maze.last_view_char = self.maze.last_alignment = None
         try:
             raw_image = self.capture.grab(self.region)
             frame = self.mask_restorer.restore(raw_image)
-            character = locate_character(frame.image, frame.valid_pixels)
+            character = locate_character(frame.image, frame.valid_pixels, previous_center=previous_center)
             observation = detect_walls(frame.image, character, frame.valid_pixels)
             result = self.maze.analyze(observation, character)
             self.controller.apply(result.movements)
             self.maze.record_movements(result.movements)
+            self._previous_center = (character.x, character.y)
             return result
         except BaseException as exc:
+            self._previous_center = None
             self.controller.stop()
             if self.debug and isinstance(exc, ValueError):
                 try:
                     output, _ = export_alignment_debug(
                         self.maze, self.template, exc, raw=raw_image, frame=frame,
-                        character=character, observation=observation, region=self.region)
+                        character=character, observation=observation, region=self.region,
+                        previous_center=previous_center)
                     exc.add_note(f"诊断现场已保存：{output}")
                     print(f"诊断现场已保存：{output}")
                 except Exception as save_error:
@@ -147,6 +152,7 @@ class FindTreasure:
 
     def next(self):
         """顶部暗场表示假宝箱：松键等待 5 秒后原地继续，最多检查八次。"""
+        self._previous_center = None
         left, top, right, _ = self.region
         crop = (left, top, right, top + max(1, int(0.3 * self.height)))
         try:

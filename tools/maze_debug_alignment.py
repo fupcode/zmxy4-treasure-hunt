@@ -39,8 +39,10 @@ def main():
     weekday = args.weekday if args.weekday is not None else saved["weekday"] if saved else None
     template = load_weekday_map(weekday)
     maze = Maze(raw.shape[1], raw.shape[0], template.cells)
+    previous_center = None
     if saved:
         state = saved["state"]
+        previous_center = state.get("previous_center")
         maze.view_start = tuple(state["view_start"]) if state["view_start"] is not None else None
         maze.char_coord = tuple(state["char_coord"])
         maze.move_history.extend(state["move_history"])
@@ -52,7 +54,7 @@ def main():
     error = None
     try:
         frame = MaskRestorer(raw.shape[1], raw.shape[0]).restore(raw)
-        character = locate_character(frame.image, frame.valid_pixels)
+        character = locate_character(frame.image, frame.valid_pixels, previous_center=previous_center)
         observation = detect_walls(frame.image, character, frame.valid_pixels)
         result = maze.analyze(observation, character)
         print(f"定位通过：人物 {maze.char_coord}，视图 {maze.view_start}，路径长度 {len(result.path)}")
@@ -61,7 +63,7 @@ def main():
         print(f"定位失败：{exc}")
     output, report = export_alignment_debug(maze, template, error, raw=raw, frame=frame,
                                            character=character, observation=observation,
-                                           region=region, output_dir=args.output_dir)
+                                           region=region, previous_center=previous_center, output_dir=args.output_dir)
     print(f"当前地图：{template.weekday} {template.name}；诊断目录：{output}")
     for item in report.get("weekdays", []):
         fixed = item["fixed_start"]

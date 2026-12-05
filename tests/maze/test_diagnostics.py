@@ -77,8 +77,10 @@ class DiagnosticTests(unittest.TestCase):
         parent.mkdir(parents=True, exist_ok=True)
         # 保留可检查的诊断产物，避免依赖临时目录的系统 ACL。
         output, _ = export_alignment_debug(maze, MapTemplate(1, 'test', cells), failure,
-                                           raw=raw, frame=frame, output_dir=parent / 'export-case')
+                                           raw=raw, frame=frame, previous_center=(50, 45),
+                                           output_dir=parent / 'export-case')
         report = json.loads((output / 'report.json').read_text(encoding='utf-8'))
+        self.assertEqual(report['state']['previous_center'], [50, 45])
         self.assertEqual(report['observed_grid'], view.tolist())
         self.assertEqual(report['alignment']['candidates'][0]['reason'], 'low_score')
         for name in ('raw.png', 'restored.png', 'grid_overlay.png', 'observed.png', 'comparison.png'):

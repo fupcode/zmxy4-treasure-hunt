@@ -128,6 +128,9 @@ class RunnerTests(unittest.TestCase):
              patch.object(runner.maze.grid, 'update'), \
              patch.object(runner.maze.grid, 'analyze', return_value=(view, (1, 3), (0, 0))):
             result = runner.step()
+            runner.step()
+        self.assertIsNone(locate.call_args_list[0].kwargs['previous_center'])
+        self.assertEqual(locate.call_args.kwargs['previous_center'], (50, 50))
         self.assertIs(locate.call_args.args[1], runner.mask_restorer.valid_pixels)
         self.assertIs(detect.call_args.args[0], locate.call_args.args[0])
         self.assertIs(detect.call_args.args[2], runner.mask_restorer.valid_pixels)
@@ -135,17 +138,19 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(runner.maze.char_coord, (1, 3))
         self.assertEqual(result.movements, 'D')
         self.assertTrue(result.approaching_treasure)
-        capture.grab.assert_called_once_with((10, 20, 610, 420))
-        controller.apply.assert_called_once_with('D')
-        self.assertEqual(list(runner.maze.move_history), ['D'])
+        self.assertEqual(capture.grab.call_args_list, [call((10, 20, 610, 420))] * 2)
+        self.assertEqual(controller.apply.call_args_list, [call('D')] * 2)
+        self.assertEqual(list(runner.maze.move_history), ['D', 'D'])
 
     def test_failed_step_stops_before_propagating_error(self):
         runner, capture, controller = self.make_runner()
+        runner._previous_center = (50, 50)
         capture.grab.side_effect = TimeoutError('no frame')
         with self.assertRaises(TimeoutError):
             runner.step()
         controller.stop.assert_called_once()
         controller.apply.assert_not_called()
+        self.assertIsNone(runner._previous_center)
 
     def test_main_error_closes_devices_and_windows(self):
         runner, capture, controller = self.make_runner(debug=True)
@@ -168,6 +173,7 @@ class RunnerTests(unittest.TestCase):
 
     def test_fake_treasure_stops_then_waits_five_seconds_without_clicks(self):
         runner, capture, controller = self.make_runner()
+        runner._previous_center = (50, 50)
         capture.grab.return_value = np.zeros((120, 600, 3), dtype=np.uint8)
         events = Mock()
         events.attach_mock(controller.stop, 'stop')
@@ -177,6 +183,7 @@ class RunnerTests(unittest.TestCase):
         capture.grab.assert_called_once_with((10, 20, 610, 140))
         self.assertEqual(events.mock_calls, [call.sleep(0.5), call.stop(), call.sleep(5), call.stop()])
         controller.click.assert_not_called()
+        self.assertIsNone(runner._previous_center)
 
     def test_fake_treasure_keeps_map_location_grid_and_movement_history(self):
         runner, _, _ = self.make_runner(debug=True)

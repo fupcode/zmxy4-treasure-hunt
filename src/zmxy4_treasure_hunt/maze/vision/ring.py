@@ -78,13 +78,36 @@ def _quality(gray, valid, circle, scale, gx, gy, refine=True):
     return result
 
 
-def find_character_ring(image, valid_pixels=None):
-    """返回 (x, y, ring_radius, quality)，没有可信圆环时返回 None。"""
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-    valid = np.ones(gray.shape, np.uint8) if valid_pixels is None else valid_pixels.astype(np.uint8)
-    scale = min(image.shape[1] / 620, image.shape[0] / 344)
+def find_character_ring(image, valid_pixels=None, *, previous_center=None):
+    """返回视区内的 (x, y, ring_radius, quality)，局部跟踪失败时搜索全图。"""
+    height, width = image.shape[:2]
+    scale = min(width / 620, height / 344)
     minimum = max(4, round(17 * scale))
     maximum = max(minimum + 2, round(32 * scale))
+
+    if previous_center is not None:
+        previous_x, previous_y = previous_center
+        # 留出一个最大半径的位移，再留足圆周及外侧采样的空间。
+        padding = (5 * maximum + 1) // 2
+        left, right = max(0, previous_x - padding), min(width, previous_x + padding + 1)
+        top, bottom = max(0, previous_y - padding), min(height, previous_y + padding + 1)
+        crop_width, crop_height = right - left, bottom - top
+        if min(crop_width, crop_height) > 2 * maximum and (crop_width, crop_height) != (width, height):
+            crop = np.s_[top:bottom, left:right]
+            valid_crop = valid_pixels[crop] if valid_pixels is not None else None
+            result = _find_ring(image[crop], valid_crop, scale, minimum, maximum)
+            if result is not None:
+                x, y, radius, score = result
+                x, y = float(x) + left, float(y) + top
+                if score >= 0.65 and np.hypot(x - previous_x, y - previous_y) <= maximum:
+                    return x, y, radius, score
+
+    return _find_ring(image, valid_pixels, scale, minimum, maximum)
+
+
+def _find_ring(image, valid_pixels, scale, minimum, maximum):
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    valid = np.ones(gray.shape, np.uint8) if valid_pixels is None else valid_pixels.astype(np.uint8)
     distance = max(5, 7 * scale)
     dark = ((gray < 75) & (valid != 0)).astype(np.uint8) * 255
     blurred = cv2.GaussianBlur(gray, (3, 3), 0)

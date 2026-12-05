@@ -63,14 +63,14 @@ def _grid_image(cells):
 
 
 def export_alignment_debug(maze, template, error, *, raw=None, frame=None, character=None,
-                           observation=None, region=None, output_dir=None):
+                           observation=None, region=None, previous_center=None, output_dir=None):
     output = Path(output_dir) if output_dir else Path("runs/maze-debug") / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     output.mkdir(parents=True, exist_ok=True)
     grid = maze.grid
     grid_state = {name: getattr(grid, name) for name in (
         "vertical_lines", "horizontal_lines", "vertical_start_small", "horizontal_start_small",
         "interval0x", "interval0y", "interval1x", "interval1y")}
-    state = {"view_start": maze.view_start, "char_coord": maze.char_coord,
+    state = {"view_start": maze.view_start, "char_coord": maze.char_coord, "previous_center": previous_center,
              "move_history": list(maze.move_history), "grid": grid_state,
              "removed_treasures": np.argwhere((maze.layout == 4) & (maze.maze != 4)).tolist()}
     report = {"error": str(error) if error else None, "weekday": template.weekday,

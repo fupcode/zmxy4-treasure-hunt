@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 import json
 from pathlib import Path
 
@@ -6,6 +7,7 @@ import numpy as np
 
 from zmxy4_treasure_hunt.maze.navigation.templates import load_weekday_map
 from zmxy4_treasure_hunt.maze.navigation import Graph, MapAlignmentError, Maze
+from zmxy4_treasure_hunt.maze.vision import Character, WallObservation
 
 
 class NavigationTests(unittest.TestCase):
@@ -67,6 +69,49 @@ class NavigationTests(unittest.TestCase):
         result = maze.load_view(view, (1, 1))
         self.assertEqual(result.path[-1], (1, 5))
         self.assertEqual(maze.maze[1, 5], 4)
+
+    def prepare_empty_treasure_scene(self):
+        cells = self.corridor()
+        maze = Maze(240, 170, cells)
+        maze.load_view(cells, (1, 1))
+        wall = np.full((170, 240), 255, dtype=np.uint8)
+        wall[20:80, 80:90] = wall[20:80, 150:160] = 0
+        valid = np.ones(wall.shape, dtype=bool)
+        observation = WallObservation(wall, [], [10, 20, 80, 90, 150, 160, 220, 230],
+                                      [10, 20, 80, 90, 150, 160], valid, valid.copy())
+        return maze, observation, Character(120, 50, 12)
+
+    def test_empty_treasure_requires_both_frame_count_and_elapsed_time(self):
+        maze, observation, character = self.prepare_empty_treasure_scene()
+        chest = (1, 5)
+        with patch('zmxy4_treasure_hunt.maze.navigation.maze.time.monotonic',
+                   side_effect=[0, 0.05, 0.10, 0.15, 0.20, 0.31, 0.40]):
+            for _ in range(5):
+                result = maze.analyze(observation, character)
+                self.assertEqual(result.path[-1], chest)
+                self.assertFalse(result.approaching_treasure)
+                self.assertEqual(result.movements, '')
+            self.assertTrue(maze.analyze(observation, character).complete)
+            self.assertEqual(maze.inferred_open_treasures, {chest})
+            self.assertEqual(maze.layout[chest], 4)
+            observation.treasures.append((190, 50))
+            result = maze.analyze(observation, character)
+            self.assertEqual(result.path[-1], chest)
+            self.assertFalse(result.complete)
+            self.assertFalse(maze.inferred_open_treasures)
+
+    def test_unreliable_view_resets_empty_treasure_streak(self):
+        maze, observation, character = self.prepare_empty_treasure_scene()
+        times = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+        with patch('zmxy4_treasure_hunt.maze.navigation.maze.time.monotonic', side_effect=times):
+            for _ in range(4):
+                self.assertFalse(maze.analyze(observation, character).complete)
+            observation.valid_pixels[50, 190] = False
+            self.assertFalse(maze.analyze(observation, character).complete)
+            observation.valid_pixels[50, 190] = True
+            for _ in range(4):
+                self.assertFalse(maze.analyze(observation, character).complete)
+            self.assertTrue(maze.analyze(observation, character).complete)
 
     def test_camera_scroll_keeps_global_location_and_map(self):
         cells = load_weekday_map(1).cells

@@ -72,6 +72,7 @@ class DiagnosticTests(unittest.TestCase):
             failure = error
         raw = np.full((100, 100, 3), 100, np.uint8)
         frame = RestoredFrame(raw.copy(), np.ones((100, 100), bool))
+        maze.remove_treasure((1, 5), inferred=True)
         root = Path(__file__).resolve().parents[2]
         parent = root / 'runs/test-maze-diagnostics'
         parent.mkdir(parents=True, exist_ok=True)
@@ -81,6 +82,8 @@ class DiagnosticTests(unittest.TestCase):
                                            output_dir=parent / 'export-case')
         report = json.loads((output / 'report.json').read_text(encoding='utf-8'))
         self.assertEqual(report['state']['previous_center'], [50, 45])
+        self.assertEqual(report['state']['inferred_open_treasures'], [[1, 5]])
+        self.assertEqual(report['state']['removed_treasures'], [])
         self.assertEqual(report['observed_grid'], view.tolist())
         self.assertEqual(report['alignment']['candidates'][0]['reason'], 'low_score')
         for name in ('raw.png', 'restored.png', 'grid_overlay.png', 'observed.png', 'comparison.png'):

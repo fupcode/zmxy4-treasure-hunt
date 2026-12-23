@@ -72,7 +72,9 @@ def export_alignment_debug(maze, template, error, *, raw=None, frame=None, chara
         "interval0x", "interval0y", "interval1x", "interval1y")}
     state = {"view_start": maze.view_start, "char_coord": maze.char_coord, "previous_center": previous_center,
              "move_history": list(maze.move_history), "grid": grid_state,
-             "removed_treasures": np.argwhere((maze.layout == 4) & (maze.maze != 4)).tolist()}
+             "removed_treasures": [cell for cell in np.argwhere((maze.layout == 4) & (maze.maze != 4)).tolist()
+                                   if tuple(cell) not in maze.inferred_open_treasures],
+             "inferred_open_treasures": sorted(maze.inferred_open_treasures)}
     report = {"error": str(error) if error else None, "weekday": template.weekday,
               "map_name": template.name, "region": region, "state": state,
               "character": asdict(character) if character else None,

@@ -2,12 +2,15 @@
 
 from collections import deque
 from dataclasses import dataclass
+import time
 
 import numpy as np
 
 from .grid import Grid
 
 UNKNOWN, ROAD, WALL, PASSAGE, TREASURE, PLAYER = range(6)
+EMPTY_TREASURE_FRAMES = 5
+EMPTY_TREASURE_SECONDS = 0.3
 
 
 class MapAlignmentError(ValueError):
@@ -96,6 +99,8 @@ class Maze:
         self.layout = cells.astype(np.uint8, copy=True)
         self.layout.flags.writeable = False
         self.maze = self.layout.copy()
+        self.inferred_open_treasures = set()
+        self._empty_treasure_streaks = {}
         self.graph = Graph(self.maze)
         self.view_start = None
         self.char_coord = (1, 1)
@@ -182,21 +187,55 @@ class Maze:
         """记录实际执行的动作，供诊断回放使用。"""
         self.move_history.append(movements)
 
-    def remove_treasure(self, cell):
-        """触发后消失的假宝箱恢复为道路，其余地图和定位状态保持不变。"""
-        if self.maze is not None and self.maze[cell] == TREASURE:
+    def remove_treasure(self, cell, *, inferred=False):
+        """Restore the room to a road. Only inferred removals can be reversed by sight."""
+        self._empty_treasure_streaks.pop(cell, None)
+        if not inferred:
+            self.inferred_open_treasures.discard(cell)
+        if self.maze[cell] == TREASURE:
+            if inferred:
+                self.inferred_open_treasures.add(cell)
             self.maze[cell] = ROAD
             self.graph = None
 
+    def _update_treasure_evidence(self, view, start, observation, character):
+        previous = self._empty_treasure_streaks
+        self._empty_treasure_streaks = {}
+        if observation is None or observation.floor_pixels is None:
+            return
+        now = time.monotonic()
+        row, col = start
+        h, w = view.shape
+        for r, c in np.argwhere(self.layout[row:row + h, col:col + w] == TREASURE):
+            cell = (row + int(r), col + int(c))
+            if cell in self.inferred_open_treasures:
+                if view[r, c] == TREASURE:
+                    self.inferred_open_treasures.remove(cell)
+                    self.maze[cell] = TREASURE
+                    self.graph = None
+                continue
+            if self.maze[cell] != TREASURE or view[r, c] != ROAD:
+                continue
+            if self.grid.shows_empty_floor(r, c, observation, character):
+                since, count = previous.get(cell, (now, 0))
+                if count + 1 >= EMPTY_TREASURE_FRAMES and now - since >= EMPTY_TREASURE_SECONDS:
+                    self.remove_treasure(cell, inferred=True)
+                else:
+                    self._empty_treasure_streaks[cell] = (since, count + 1)
+
     def analyze(self, observation, character):
         self.last_view = self.last_view_char = self.last_alignment = None
-        self.grid.update(observation.vertical_lines, observation.horizontal_lines)
-        view, view_char, self.char_offset = self.grid.analyze(
-            observation.image, (character.x, character.y), observation.treasures, observation.valid_pixels
-        )
-        return self.load_view(view, view_char)
+        try:
+            self.grid.update(observation.vertical_lines, observation.horizontal_lines)
+            view, view_char, self.char_offset = self.grid.analyze(
+                observation.image, (character.x, character.y), observation.treasures, observation.valid_pixels
+            )
+            return self.load_view(view, view_char, observation=observation, character=character)
+        except ValueError:
+            self._empty_treasure_streaks.clear()
+            raise
 
-    def load_view(self, view, view_char):
+    def load_view(self, view, view_char, *, observation=None, character=None):
         view = np.asarray(view)
         self.last_alignment = None
         self.last_view = view.copy()
@@ -207,16 +246,19 @@ class Maze:
         start = self.locate_view(view, view_char)
         self.view_start = start
         self.char_coord = start[0] + int(view_char[0]), start[1] + int(view_char[1])
+        self._update_treasure_evidence(view, start, observation, character)
         if self.graph is None:
             self.graph = Graph(self.maze)
         path = self.graph.bfs(self.char_coord)
         complete = not np.any(self.maze == TREASURE)
         if not path and not complete:
             raise MapAlignmentError("当前位置无法到达剩余宝箱")
-        movements = self.generate_movements(path)
         marked = self.maze.copy()
         marked[self.char_coord] = PLAYER
         approaching = bool(path) and len(path) <= 2 and self.maze[path[-1]] == TREASURE
+        if approaching and path[-1] in self._empty_treasure_streaks:
+            return NavigationResult(marked, path, "", False, complete)
+        movements = self.generate_movements(path)
         return NavigationResult(marked, path, movements, approaching, complete)
 
     def generate_movements(self, path, threshold=0.5):

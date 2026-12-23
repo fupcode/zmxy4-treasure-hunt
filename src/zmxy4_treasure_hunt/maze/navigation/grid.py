@@ -71,6 +71,22 @@ class Grid:
         view_char, offset = self.calculate_character_position(char_coord)
         return view, view_char, offset
 
+    def shows_empty_floor(self, row, col, observation, character):
+        left, right = self.vertical_lines[col:col + 2]
+        top, bottom = self.horizontal_lines[row:row + 2]
+        # Sample the central half of the room, away from walls and grass at the edges.
+        margin_x, margin_y = (right - left) // 4, (bottom - top) // 4
+        left, right = left + margin_x, right - margin_x
+        top, bottom = top + margin_y, bottom - margin_y
+        dx = max(left - character.x, character.x - (right - 1), 0)
+        dy = max(top - character.y, character.y - (bottom - 1), 0)
+        if dx * dx + dy * dy <= character.radius ** 2:
+            return False
+        region = np.s_[top:bottom, left:right]
+        valid = observation.valid_pixels
+        return ((valid is None or valid[region].all())
+                and np.mean(observation.floor_pixels[region]) >= 0.95)
+
     def calculate_character_position(self, char_coord):
         char_row = np.digitize([char_coord[1]], self.horizontal_lines)[0] - 1
         char_col = np.digitize([char_coord[0]], self.vertical_lines)[0] - 1
@@ -115,20 +131,8 @@ class Grid:
         small_x, small_y = self.interval0x, self.interval0y
         large_x, large_y = self.interval1x, self.interval1y
         if small_x == 0:
-            xmin = min(intervalsX)
-            ymin = min(intervalsY)
-
-            small_intervalsX = [i for i in intervalsX if xmin <= i <= xmin + 4]
-            small_intervalsY = [i for i in intervalsY if ymin <= i <= ymin + 4]
-            small_x = float(np.mean(small_intervalsX))
-            small_y = float(np.mean(small_intervalsY))
-
-            large_intervalsX = [i for i in intervalsX if small_x * 4 <= i <= small_x * 8]
-            large_intervalsY = [i for i in intervalsY if small_y * 4 <= i <= small_y * 8]
-            if not large_intervalsX or not large_intervalsY:
-                raise GridDetectionError("未识别到交替排列的大小格间距")
-            large_x = float(np.median(large_intervalsX))
-            large_y = float(np.median(large_intervalsY))
+            small_x, large_x = self._calibrate_intervals(intervalsX)
+            small_y, large_y = self._calibrate_intervals(intervalsY)
 
         large_x = self._refine_large_interval(vertical_lines, small_x, large_x)
         large_y = self._refine_large_interval(horizontal_lines, small_y, large_y)
@@ -147,6 +151,24 @@ class Grid:
         self.interval1x, self.interval1y = large_x, large_y
         self.vertical_lines, self.vertical_start_small = x_lines, x_start_small
         self.horizontal_lines, self.horizontal_start_small = y_lines, y_start_small
+
+    @staticmethod
+    def _calibrate_intervals(intervals):
+        # A stray line can split a narrow gap, so prefer recurring gaps with a matching wide gap.
+        best_intervals = None
+        best_support = 0
+        for lower in np.unique(intervals):
+            small_gaps = intervals[(intervals >= lower) & (intervals <= lower + 4)]
+            if len(small_gaps) <= best_support:
+                continue
+            small = float(np.mean(small_gaps))
+            large_gaps = intervals[(intervals >= 4 * small) & (intervals <= 8 * small)]
+            if large_gaps.size:
+                best_support = len(small_gaps)
+                best_intervals = small, float(np.median(large_gaps))
+        if best_intervals is None:
+            raise GridDetectionError("未识别到交替排列的大小格间距")
+        return best_intervals
 
     @staticmethod
     def _refine_large_interval(lines, small_interval, large_interval):

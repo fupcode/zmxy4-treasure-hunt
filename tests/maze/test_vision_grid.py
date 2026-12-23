@@ -70,6 +70,16 @@ class GridTests(unittest.TestCase):
         self.assertEqual(grid.interval0x, 10)
         self.assertEqual(grid.interval1x, 60)
 
+    def test_first_frame_calibration_tolerates_line_inside_wall_pair(self):
+        grid = Grid(1161, 644)
+        grid.update([83, 105, 243, 263, 566, 585, 724, 745, 886, 907, 1047, 1067],
+                    [83, 105, 227, 239, 248, 373, 392, 518, 538])
+
+        self.assertEqual(grid.interval0x, 20.5)
+        self.assertAlmostEqual(grid.interval0y, 20.5, delta=0.5)
+        self.assertEqual((grid.interval1x, grid.interval1y), (139.5, 125.0))
+        self.assertEqual(grid.calculate_character_position((180, 166))[0], (1, 1))
+
     def test_repeated_wall_pairs_correct_cached_spacing_on_one_axis(self):
         grid = Grid(1161, 644)
         grid.interval0x = grid.interval0y = 20.5

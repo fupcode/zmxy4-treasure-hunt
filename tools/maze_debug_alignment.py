@@ -50,6 +50,8 @@ def main():
             setattr(maze.grid, name, value)
         for cell in state["removed_treasures"]:
             maze.remove_treasure(tuple(cell))
+        for cell in state.get("inferred_open_treasures", []):
+            maze.remove_treasure(tuple(cell), inferred=True)
     frame = character = observation = None
     error = None
     try:

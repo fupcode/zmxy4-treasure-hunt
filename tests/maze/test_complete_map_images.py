@@ -29,3 +29,8 @@ class CompleteMapImageTests(unittest.TestCase):
                 self.assertEqual(maze.maze[result.path[-1]], 4)
                 self.assertFalse(result.complete)
                 np.testing.assert_array_equal(maze.maze, template.cells)
+                row, col = maze.view_start
+                for treasure_row, treasure_col in np.argwhere(template.cells == 4):
+                    r, c = treasure_row - row, treasure_col - col
+                    if 0 <= r < maze.last_view.shape[0] and 0 <= c < maze.last_view.shape[1]:
+                        self.assertFalse(maze.grid.shows_empty_floor(r, c, observation, character))

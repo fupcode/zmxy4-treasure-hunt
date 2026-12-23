@@ -28,6 +28,7 @@ class WallObservation:
     vertical_lines: list[float]
     horizontal_lines: list[float]
     valid_pixels: np.ndarray | None = None
+    floor_pixels: np.ndarray | None = None
 
 
 def locate_character(image, valid_pixels=None, *, previous_center=None):
@@ -116,4 +117,6 @@ def detect_walls(image, character, valid_pixels=None):
         elif is_approximately_equal(theta, np.pi / 2):  # 水平
             horizontal_lines.append(float(rho))
 
-    return WallObservation(wall_dilated, treasures, vertical_lines, horizontal_lines, valid_pixels)
+    hue, lightness = hls[:, :, 0], hls[:, :, 1]
+    floor_pixels = (lightness >= 145) & (hue >= 10) & (hue <= 27)
+    return WallObservation(wall_dilated, treasures, vertical_lines, horizontal_lines, valid_pixels, floor_pixels)

@@ -234,6 +234,15 @@ class RunnerTests(unittest.TestCase):
         step.assert_called_once()
         check.assert_not_called()
 
+    def test_treasure_timeout_reports_success_and_stops(self):
+        runner, _, _ = self.make_runner()
+        result = NavigationResult(np.zeros((5, 7), dtype=np.uint8), [(1, 5)], '', True)
+        with patch.object(runner, 'step', return_value=result), \
+             patch.object(runner, 'next', return_value=False), patch('builtins.print') as output:
+            runner.monitor()
+        output.assert_called_once_with('已获得宝箱')
+        self.assertEqual(runner.maze.maze[1, 5], 4)
+
     def test_missing_weekly_map_does_not_create_capture_or_send_inputs(self):
         with patch('zmxy4_treasure_hunt.maze.ft.load_weekday_map', side_effect=FileNotFoundError('map missing')), \
              patch('zmxy4_treasure_hunt.maze.ft.ScreenCapture') as capture, \
